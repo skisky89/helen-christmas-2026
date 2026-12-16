@@ -72,7 +72,7 @@ export function renderCargoSection(container, vehicleData) {
             <g class="cargo-zone-hit" data-zone-hit="zone-1">
               <rect id="svg-zone-1" x="48" y="288" width="224" height="86" rx="12" fill="rgba(27,59,47,0.18)" stroke="#1B3B2F" stroke-width="3"/>
               <text x="160" y="324" text-anchor="middle" font-size="13" font-weight="700" fill="#1B3B2F">Zone 1 — Deep Cargo Floor</text>
-              <text x="160" y="342" text-anchor="middle" font-size="10" fill="#1B3B2F">Suitcases (Stowed Gear), Gear Bins, Boot Crate</text>
+              <text x="160" y="342" text-anchor="middle" font-size="10" fill="#1B3B2F">Rolling Suitcases, Gear Bins, Boot Crate</text>
             </g>
 
             <!-- Zone 2: Rear / Upper Cargo near Liftgate -->
