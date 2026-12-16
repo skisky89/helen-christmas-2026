@@ -7,7 +7,8 @@ export class FamilySyncStore {
     this.familyData = familyData;
     this.syncToken = familyData.meta.syncToken;
     this.onChange = onChange;
-    this.appsScriptUrl = getStoredSyncUrl();
+    this.defaultSyncUrl = (familyData.meta.defaultSyncUrl || '').trim();
+    this.appsScriptUrl = getStoredSyncUrl() || this.defaultSyncUrl;
     this.pollTimer = null;
     this.status = {
       mode: this.appsScriptUrl ? 'connecting' : 'local',
@@ -255,7 +256,9 @@ export class FamilySyncStore {
     const base = `${window.location.origin}${window.location.pathname}`;
     const params = new URLSearchParams();
     if (passphrase) params.set('key', passphrase);
-    if (includeSync && this.appsScriptUrl) params.set('sync', this.appsScriptUrl);
+    if (includeSync && this.appsScriptUrl && this.appsScriptUrl !== this.defaultSyncUrl) {
+      params.set('sync', this.appsScriptUrl);
+    }
     return `${base}#${params.toString()}`;
   }
 }
