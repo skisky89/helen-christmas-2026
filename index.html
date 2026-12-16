@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
+  <meta name="description" content="Private family holiday trip companion hub.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%231B3B2F'/%3E%3Cpath d='M32 13L21 30h7l-7 12h22l-7-12h7L32 13z' fill='%23FAF6F0'/%3E%3Crect x='29.5' y='42' width='5' height='9' rx='1' fill='%23C8923A'/%3E%3C/svg%3E">
+  <title>Family Holiday Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Lock Screen (shown until family passcode decrypts data/family.enc.json) -->
+  <main id="lock-screen" class="lock-screen" aria-labelledby="lock-title">
+    <div class="lock-card">
+      <div class="lock-crest" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="52" height="52" fill="none">
+          <circle cx="32" cy="32" r="30" fill="#1B3B2F" stroke="#C8923A" stroke-width="2"/>
+          <path d="M32 13L21 30h7l-7 12h22l-7-12h7L32 13z" fill="#FAF6F0"/>
+          <rect x="29.5" y="42" width="5" height="9" rx="1" fill="#C8923A"/>
+          <circle cx="32" cy="12" r="2.2" fill="#C8923A"/>
+        </svg>
+      </div>
+      <p class="lock-eyebrow">Private Family Portal</p>
+      <h1 id="lock-title" class="lock-heading">Christmas 2026 Family Hub</h1>
+      <p class="lock-copy">
+        All trip plans, addresses, and family details are encrypted in this page. Enter the family passcode or tap your magic invite link to unlock.
+      </p>
+
+      <form id="unlock-form" class="unlock-form" autocomplete="off">
+        <label for="family-passcode" class="sr-only">Family Passcode</label>
+        <div class="passcode-row">
+          <input
+            id="family-passcode"
+            type="password"
+            inputmode="text"
+            placeholder="Enter family passcode"
+            required
+            autocomplete="off"
+          >
+          <button type="button" id="toggle-passcode-vis" class="btn-ghost btn-sm" aria-label="Show passcode">Show</button>
+        </div>
+        <button type="submit" id="unlock-btn" class="btn-primary btn-full">
+          Unlock Trip Hub
+        </button>
+        <p id="unlock-error" class="form-error" role="alert" hidden></p>
+      </form>
+
+      <div class="lock-footer">
+        <span class="lock-badge">AES-256-GCM Encrypted</span>
+        <span class="lock-badge">Search Indexing Blocked</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- Main Unlocked Application Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <!-- Top Utility Bar -->
+    <header class="topbar no-print">
+      <div class="topbar-inner">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">🎄</span>
+          <div>
+            <div id="top-title" class="brand-title">Family Holiday Hub</div>
+            <div id="top-dates" class="brand-sub"></div>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <div class="countdown-chip" id="countdown-chip" title="Countdown to trip check-in">
+            <span class="countdown-label">Trip Countdown</span>
+            <span id="countdown-value" class="mono">—</span>
+          </div>
+          <button type="button" id="sync-status-btn" class="sync-pill" title="Sync status and connection settings">
+            <span class="sync-dot" id="sync-dot"></span>
+            <span id="sync-label">Local Mode</span>
+          </button>
+          <button type="button" id="print-btn" class="btn-secondary btn-sm">Print Packet</button>
+          <button type="button" id="lock-site-btn" class="btn-ghost btn-sm" title="Lock trip hub on this device">Lock</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Hero Banner -->
+    <section class="hero-section">
+      <div class="hero-frame">
+        <picture>
+          <source srcset="assets/helen-alpine-hero.webp" type="image/webp">
+          <img src="assets/helen-alpine-hero.jpg" alt="Festive Alpine village along a mountain river at Christmas twilight" class="hero-img">
+        </picture>
+        <div class="hero-overlay"></div>
+        <div class="hero-content">
+          <div class="hero-kicker" id="hero-kicker">Mon, Dec 21 – Sat, Dec 26, 2026</div>
+          <h1 id="hero-title" class="hero-title">Christmas 2026 — Helen &amp; Sautee Nacoochee</h1>
+          <p id="hero-group" class="hero-subtitle"></p>
+          <div class="hero-quick-actions no-print">
+            <button type="button" class="btn-gold" data-jump-tab="checkin">📍 Post Road Check-In</button>
+            <button type="button" class="btn-glass" data-jump-tab="itinerary">📅 Day-by-Day Plan</button>
+            <button type="button" class="btn-glass" data-jump-tab="vote">🗳️ Vote &amp; Meals</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Offline Maps / Weather Strip -->
+      <div class="container">
+        <div id="cell-alert-banner" class="alert-banner"></div>
+        <div id="weather-strip" class="weather-strip" aria-label="Trip 6-day weather outlook"></div>
+      </div>
+    </section>
+
+    <!-- Sticky Tab Navigation -->
+    <nav class="tab-nav no-print" aria-label="Primary Trip Sections">
+      <div class="tab-nav-inner" id="tab-buttons">
+        <button type="button" class="tab-btn active" data-tab="checkin">📍 Check-In</button>
+        <button type="button" class="tab-btn" data-tab="itinerary">📅 Itinerary</button>
+        <button type="button" class="tab-btn" data-tab="explore">🌲 Explore &amp; Food</button>
+        <button type="button" class="tab-btn" data-tab="map">🗺️ Map</button>
+        <button type="button" class="tab-btn" data-tab="cabin">🏡 Cabin &amp; Safety</button>
+        <button type="button" class="tab-btn" data-tab="vote">🗳️ Vote &amp; Meals</button>
+        <button type="button" class="tab-btn tab-btn-vault" data-tab="parents">🔒 Parents</button>
+      </div>
+    </nav>
+
+    <!-- Tab Panels -->
+    <div class="container main-panels">
+      <section id="panel-checkin" class="tab-panel active" data-panel="checkin"></section>
+      <section id="panel-itinerary" class="tab-panel" data-panel="itinerary" hidden></section>
+      <section id="panel-explore" class="tab-panel" data-panel="explore" hidden></section>
+      <section id="panel-map" class="tab-panel" data-panel="map" hidden></section>
+      <section id="panel-cabin" class="tab-panel" data-panel="cabin" hidden></section>
+      <section id="panel-vote" class="tab-panel" data-panel="vote" hidden></section>
+      <section id="panel-parents" class="tab-panel" data-panel="parents" hidden></section>
+    </div>
+
+    <footer class="site-footer no-print">
+      <div class="container footer-inner">
+        <span>Private Encrypted Family Hub • Search Engines Blocked</span>
+        <span id="footer-sync-meta"></span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
