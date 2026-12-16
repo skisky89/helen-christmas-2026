@@ -1175,6 +1175,58 @@ textarea:focus {
   font-size: 13.5px;
 }
 
+/* Rooms & Negotiation */
+.room-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.room-card.room-claimed {
+  background: var(--surface-warm);
+  border-color: rgba(27, 59, 47, 0.25);
+}
+
+.room-card.room-trade {
+  border-color: rgba(200, 146, 58, 0.55);
+  background: #FFFDF8;
+}
+
+.room-card.room-priority {
+  border-color: rgba(43, 93, 124, 0.45);
+  background: #F7FAFC;
+}
+
+.room-thread {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  margin-top: 4px;
+}
+
+.room-msg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+}
+
+.room-msg {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.room-msg-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+
 .mt-12 { margin-top: 12px; }
 .mt-16 { margin-top: 16px; }
 .mb-12 { margin-bottom: 12px; }
