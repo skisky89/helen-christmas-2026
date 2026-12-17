@@ -96,7 +96,10 @@ export function renderMapPanel(container, familyData) {
         <h2>Interactive Area Map &amp; Offline Directory</h2>
         <p class="section-lead">Tap any pin for directions or phone links. Full directory below works even in valley cell dead zones.</p>
       </div>
-      <button type="button" id="center-cabin-btn" class="btn-secondary btn-sm">🏡 Center on Cabin</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" id="center-cabin-btn" class="btn-secondary btn-sm">🏡 Center on Cabin</button>
+        <button type="button" id="fit-all-pins-btn" class="btn-ghost btn-sm">🗺️ Fit All Pins</button>
+      </div>
     </div>
 
     <div class="pill-bar" id="map-filter-pills">
@@ -129,6 +132,16 @@ export function renderMapPanel(container, familyData) {
     if (mapInstance) {
       mapInstance.setView([familyData.meta.cabinLat, familyData.meta.cabinLng], 13);
     }
+  });
+
+  container.querySelector('#fit-all-pins-btn').addEventListener('click', () => {
+    if (!mapInstance || typeof window.L === 'undefined') return;
+    const filtered = currentFilter === 'all'
+      ? points
+      : points.filter((p) => p.category === currentFilter);
+    if (!filtered.length) return;
+    const bounds = window.L.latLngBounds(filtered.map((p) => [p.lat, p.lng]));
+    mapInstance.fitBounds(bounds, { padding: [30, 30] });
   });
 
   updateMapAndDirectory(container, familyData, points);

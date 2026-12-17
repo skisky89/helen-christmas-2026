@@ -718,7 +718,8 @@ textarea:focus {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   margin-bottom: 10px;
 }
 
@@ -738,6 +739,8 @@ textarea:focus {
   border-radius: 999px;
   font-size: 11.5px;
   font-weight: 700;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   background: var(--bg-soft);
   color: var(--walnut);
 }
@@ -997,11 +1000,75 @@ textarea:focus {
   font-size: 13px;
 }
 
-/* Polls & Progress */
+/* Polls, Daily Voting Slots & Progress */
+.voter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.voter-bar-main {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.voter-bar-input {
+  width: min(170px, 100%);
+  padding: 7px 10px;
+}
+
+.day-blocks-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.locked-anchor-card {
+  border-radius: var(--radius-md);
+  border: 2px solid var(--cranberry);
+  background: linear-gradient(135deg, #FFF9F8 0%, #FAF6F0 100%);
+  padding: 14px 16px;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.day-vote-slot {
+  background: var(--surface-warm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.day-vote-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+
 .poll-option {
   width: 100%;
+  max-width: 100%;
   text-align: left;
-  background: var(--surface-warm);
+  background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 10px;
   padding: 9px 12px;
@@ -1009,6 +1076,10 @@ textarea:focus {
   cursor: pointer;
   position: relative;
   overflow: hidden;
+}
+
+.poll-option:last-child {
+  margin-bottom: 0;
 }
 
 .poll-option:hover {
@@ -1039,6 +1110,18 @@ textarea:focus {
   gap: 8px;
   font-size: 13.5px;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.poll-option-detail {
+  position: relative;
+  z-index: 1;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 3px;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 /* Parents PIN Keypad */

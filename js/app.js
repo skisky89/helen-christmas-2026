@@ -21,6 +21,7 @@ const appState = {
   syncStore: null,
   activeTab: 'checkin',
   activeDayFilter: 'all',
+  activeVoteDayFilter: 'all',
   activeExploreTag: 'all',
   activeDiningFilter: 'all',
   heights: loadHeights(),
@@ -244,6 +245,7 @@ function initUnlockedApp() {
   appState.syncStore = new FamilySyncStore(fam, () => {
     updateSyncStatusUi();
     if (appState.activeTab === 'checkin') renderCheckinPanel();
+    if (appState.activeTab === 'itinerary') renderItineraryPanel();
     if (appState.activeTab === 'vote') renderVotePanel();
     if (appState.activeTab === 'parents' && appState.parentsData) renderSyncSetupStatusOnly();
   });
@@ -591,30 +593,117 @@ function renderCheckinPanel() {
   });
 }
 
-/* ==================== TAB 2: ITINERARY ==================== */
+/* ==================== TAB 2: DAY-BY-DAY VOTING & LOCKED PLANS ==================== */
+
+function getAllDayPolls(familyData) {
+  const polls = [];
+  for (const day of familyData.itinerary || []) {
+    for (const block of day.blocks || []) {
+      if (block.type === 'vote') {
+        polls.push({
+          id: block.pollId,
+          dayId: day.id,
+          dayShortTab: day.shortTab,
+          dayDateLabel: day.dateLabel,
+          timeLabel: block.timeLabel,
+          question: block.question,
+          category: block.category,
+          options: block.options || []
+        });
+      }
+    }
+  }
+  for (const p of familyData.defaultPolls || []) {
+    polls.push({
+      ...p,
+      dayId: p.dayId || 'general',
+      dayShortTab: p.dayShortTab || p.category || 'General',
+      dayDateLabel: p.dayDateLabel || p.category || 'General'
+    });
+  }
+  return polls;
+}
+
+function getLeadingSummary(options, pollVotes) {
+  if (!pollVotes.length) return '';
+  const counts = options.map((opt) => ({
+    opt,
+    count: pollVotes.filter((v) => v.optionId === opt.id).length
+  }));
+  const maxCount = Math.max(...counts.map((c) => c.count));
+  if (maxCount <= 0) return '';
+  const winners = counts.filter((c) => c.count === maxCount);
+  if (winners.length > 1) {
+    return `Tied (${winners.length}-way @ ${maxCount})`;
+  }
+  const label = winners[0].opt.label || '';
+  const short = label.length > 40 ? `${label.slice(0, 38)}…` : label;
+  return `Leading: ${short}`;
+}
+
+function renderPollOptionsHtml(pollId, options, pollVotes, myVote) {
+  const totalVotes = pollVotes.length;
+  return (options || []).map((opt) => {
+    const optVotes = pollVotes.filter((v) => v.optionId === opt.id);
+    const pct = totalVotes ? Math.round((optVotes.length / totalVotes) * 100) : 0;
+    const isMine = !!(myVote && myVote.optionId === opt.id);
+    const votersTxt = optVotes.map((v) => v.voter).join(', ');
+    return `
+      <button type="button" class="poll-option ${isMine ? 'selected' : ''}" data-vote-poll="${escapeHtml(pollId)}" data-vote-opt="${escapeHtml(opt.id)}" data-vote-label="${escapeHtml(opt.label)}">
+        <div class="poll-bar-fill" style="width:${pct}%"></div>
+        <div class="poll-option-inner">
+          <span>${isMine ? '✅ ' : ''}${escapeHtml(opt.label)}</span>
+          <span class="mono" style="font-size:12px;flex:0 0 auto">${optVotes.length} (${pct}%)</span>
+        </div>
+        ${opt.detail ? `<div class="poll-option-detail">${escapeHtml(opt.detail)}</div>` : ''}
+        ${votersTxt ? `<div class="muted" style="position:relative;z-index:1;font-size:11.5px;margin-top:3px"><strong>Voted:</strong> ${escapeHtml(votersTxt)}</div>` : ''}
+      </button>
+    `;
+  }).join('');
+}
 
 function renderItineraryPanel() {
   const panel = document.getElementById('panel-itinerary');
-  const days = appState.familyData.itinerary || [];
-  const weatherById = new Map((appState.familyData.weather?.days || []).map((w) => [w.id, w]));
+  const fam = appState.familyData;
+  const days = fam.itinerary || [];
+  const weatherById = new Map((fam.weather?.days || []).map((w) => [w.id, w]));
+  const votes = appState.syncStore?.state?.votes || [];
+  const activeVoterNorm = appState.userName.trim().toLowerCase();
+
+  const allPolls = getAllDayPolls(fam);
+  const myVotedCount = allPolls.filter((p) =>
+    votes.some((v) => v.pollId === p.id && v.voter.trim().toLowerCase() === activeVoterNorm)
+  ).length;
+  const lockedCount = days.reduce(
+    (acc, d) => acc + (d.blocks || []).filter((b) => b.type === 'locked').length,
+    0
+  );
 
   const visibleDays = appState.activeDayFilter === 'all'
     ? days
     : days.filter((d) => d.id === appState.activeDayFilter);
 
-  const totalItems = days.reduce((acc, d) => acc + d.items.length, 0);
-  const doneItems = days.reduce(
-    (acc, d) => acc + d.items.filter((i) => appState.checks[i.id]).length,
-    0
-  );
-
   panel.innerHTML = `
     <div class="section-header">
       <div>
-        <h2>Day-by-Day Master Itinerary (Dec 21–26)</h2>
-        <p class="section-lead">Tap items as we complete them (saved on your device). Weather forecast: ${escapeHtml(appState.familyData.weather.summary)}</p>
+        <h2>Day-by-Day Voting Plans (Dec 21–26)</h2>
+        <p class="section-lead">Wed Dec 23's Blue Ridge Holiday Express train is locked in (tickets purchased!). Tap your picks below for every other day — all votes sync live with the family.</p>
       </div>
-      <span class="badge badge-spruce">${doneItems} / ${totalItems} Completed</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <span class="badge badge-cranberry">🎟️ ${lockedCount} Locked (Wed Train)</span>
+        <span class="badge badge-spruce">${myVotedCount} / ${allPolls.length} Voted (${escapeHtml(appState.userName)})</span>
+      </div>
+    </div>
+
+    <div class="voter-bar no-print">
+      <div class="voter-bar-main">
+        <label class="field-label" for="itinerary-voter-input" style="margin:0">Voting as:</label>
+        <input id="itinerary-voter-input" class="input voter-bar-input" type="text" maxlength="50" value="${escapeHtml(appState.userName)}" placeholder="Your name">
+        <div class="quick-chips">
+          ${QUICK_FAMILY_NAMES.map((n) => `<button type="button" class="chip-btn" data-set-voter="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join('')}
+        </div>
+      </div>
+      <button type="button" id="itinerary-refresh-btn" class="btn-secondary btn-sm">↻ Refresh Votes</button>
     </div>
 
     <div class="pill-bar" id="day-filter-pills">
@@ -639,23 +728,79 @@ function renderItineraryPanel() {
               ${w ? `<span class="badge badge-gold">Wear: ${escapeHtml(w.wearTip)}</span>` : ''}
             </div>
 
-            <div class="mt-12">
-              ${day.items.map((item) => {
-                const checked = !!appState.checks[item.id];
-                return `
-                  <label class="check-item ${checked ? 'done' : ''}">
-                    <input type="checkbox" data-check-id="${escapeHtml(item.id)}" ${checked ? 'checked' : ''}>
-                    <div style="flex:1">
-                      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
-                        <strong class="check-text">${escapeHtml(item.time)} — ${escapeHtml(item.title)}</strong>
-                        <span class="badge">${escapeHtml(item.category)}</span>
+            <div class="day-blocks-stack mt-12">
+              ${(day.blocks || []).map((block) => {
+                if (block.type === 'locked') {
+                  const checked = !!appState.checks[block.id];
+                  return `
+                    <div class="locked-anchor-card ${checked ? 'done' : ''}">
+                      <div class="card-title-row" style="margin-bottom:6px">
+                        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                          <span class="badge badge-cranberry">${escapeHtml(block.badge || 'TICKETS PURCHASED — LOCKED IN')}</span>
+                          <span class="mono" style="font-size:12.5px;font-weight:700;color:var(--spruce)">${escapeHtml(block.time)}</span>
+                        </div>
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;cursor:pointer">
+                          <input type="checkbox" data-check-id="${escapeHtml(block.id)}" ${checked ? 'checked' : ''} style="accent-color:var(--spruce);width:16px;height:16px">
+                          <span>${checked ? 'Completed' : 'Mark Done'}</span>
+                        </label>
                       </div>
-                      <div class="muted" style="font-size:13px">${escapeHtml(item.location)}</div>
-                      <div style="font-size:13.5px;margin-top:3px">${escapeHtml(item.note)}</div>
-                      ${item.warning ? `<div class="inline-warning">⚠️ ${escapeHtml(item.warning)}</div>` : ''}
+                      <h4 style="font-size:17px;margin:0 0 4px">${escapeHtml(block.title)}</h4>
+                      <div class="muted" style="font-size:13px;font-weight:600">${escapeHtml(block.location)}</div>
+                      <p style="font-size:13.5px;margin:6px 0 0">${escapeHtml(block.note)}</p>
+                      ${block.warning ? `<div class="inline-warning">🌧️ ${escapeHtml(block.warning)}</div>` : ''}
+                      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+                        <a class="btn-secondary btn-sm" href="${mapsQueryUrl({ address: block.address || block.location })}" target="_blank" rel="noopener">🧭 Directions</a>
+                        ${block.phone ? `<a class="btn-ghost btn-sm" href="tel:${escapeHtml(block.phone)}">📞 ${escapeHtml(block.phone)}</a>` : ''}
+                      </div>
                     </div>
-                  </label>
-                `;
+                  `;
+                }
+
+                if (block.type === 'anchor') {
+                  const checked = !!appState.checks[block.id];
+                  return `
+                    <label class="check-item ${checked ? 'done' : ''}" style="margin-bottom:0">
+                      <input type="checkbox" data-check-id="${escapeHtml(block.id)}" ${checked ? 'checked' : ''}>
+                      <div style="flex:1;min-width:0">
+                        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                          <strong class="check-text">${escapeHtml(block.time)} — ${escapeHtml(block.title)}</strong>
+                          <span class="badge">${escapeHtml(block.category || 'Anchor')}</span>
+                        </div>
+                        <div class="muted" style="font-size:13px">${escapeHtml(block.location)}</div>
+                        <div style="font-size:13.5px;margin-top:3px">${escapeHtml(block.note)}</div>
+                        ${block.warning ? `<div class="inline-warning">⚠️ ${escapeHtml(block.warning)}</div>` : ''}
+                      </div>
+                    </label>
+                  `;
+                }
+
+                if (block.type === 'vote') {
+                  const pollVotes = votes.filter((v) => v.pollId === block.pollId);
+                  const totalVotes = pollVotes.length;
+                  const myVote = pollVotes.find(
+                    (v) => v.voter.trim().toLowerCase() === activeVoterNorm
+                  );
+                  const leadingText = getLeadingSummary(block.options || [], pollVotes);
+                  return `
+                    <div class="day-vote-slot">
+                      <div class="day-vote-header">
+                        <div style="min-width:0;flex:1">
+                          <div class="badge-row" style="margin:0 0 5px">
+                            <span class="badge badge-blue">🗳️ ${escapeHtml(block.timeLabel)}</span>
+                            ${leadingText ? `<span class="badge badge-spruce">${escapeHtml(leadingText)}</span>` : ''}
+                          </div>
+                          <h4 style="font-size:16px;margin:0">${escapeHtml(block.question)}</h4>
+                        </div>
+                        <span class="badge">${totalVotes} vote${totalVotes === 1 ? '' : 's'}</span>
+                      </div>
+                      <div>
+                        ${renderPollOptionsHtml(block.pollId, block.options || [], pollVotes, myVote)}
+                      </div>
+                    </div>
+                  `;
+                }
+
+                return '';
               }).join('')}
             </div>
           </article>
@@ -663,6 +808,23 @@ function renderItineraryPanel() {
       }).join('')}
     </div>
   `;
+
+  panel.querySelector('#itinerary-voter-input').addEventListener('change', (e) => {
+    saveUserName(e.target.value);
+    renderItineraryPanel();
+  });
+
+  panel.querySelectorAll('[data-set-voter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      saveUserName(btn.getAttribute('data-set-voter'));
+      renderItineraryPanel();
+    });
+  });
+
+  panel.querySelector('#itinerary-refresh-btn').addEventListener('click', async () => {
+    await appState.syncStore.syncNow();
+    showToast('Votes synced with family!');
+  });
 
   panel.querySelector('#day-filter-pills').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-day]');
@@ -677,6 +839,22 @@ function renderItineraryPanel() {
       appState.checks[id] = cb.checked;
       saveChecks();
       renderItineraryPanel();
+    });
+  });
+
+  panel.querySelectorAll('[data-vote-poll]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const voterInput = panel.querySelector('#itinerary-voter-input');
+      const voter = (voterInput?.value || '').trim() || 'Family Member';
+      saveUserName(voter);
+      await appState.syncStore.dispatch({
+        action: 'vote',
+        pollId: btn.getAttribute('data-vote-poll'),
+        optionId: btn.getAttribute('data-vote-opt'),
+        optionLabel: btn.getAttribute('data-vote-label'),
+        voter
+      });
+      showToast(`Vote saved for ${voter}!`);
     });
   });
 }
@@ -1028,61 +1206,112 @@ function renderCabinPanel() {
 
 /* ==================== TAB 6: VOTE, MEALS & NOTES ==================== */
 
+function renderMealSlotCard(m, isSupply = false) {
+  return `
+    <article class="card ${m.claimedBy ? 'card-warm' : ''}">
+      <div class="card-title-row">
+        <div>
+          <h4 class="card-title">${escapeHtml(m.label)}</h4>
+          <div class="muted" style="font-size:12.5px">${escapeHtml(m.day)}</div>
+        </div>
+        <span class="badge ${m.claimedBy ? 'badge-spruce' : 'badge-gold'}">
+          ${m.claimedBy ? `Claimed: ${escapeHtml(m.claimedBy)}` : 'Open to Claim'}
+        </span>
+      </div>
+      <form class="meal-claim-form form-stack mt-12" data-meal-id="${escapeHtml(m.slotId)}" data-meal-label="${escapeHtml(m.label)}" data-meal-day="${escapeHtml(m.day)}">
+        <div class="grid-2" style="gap:8px">
+          <div>
+            <label class="field-label">Claimed By</label>
+            <input name="claimedBy" class="input" type="text" value="${escapeHtml(m.claimedBy)}" placeholder="Household / Name">
+          </div>
+          <div>
+            <label class="field-label">${isSupply ? 'Bringing / Items Covered' : 'Bringing / Dish'}</label>
+            <input name="dish" class="input" type="text" value="${escapeHtml(m.dish)}" placeholder="${isSupply ? 'e.g. Bringing 2 packs + pods' : 'e.g. Cinnamon rolls, fruit'}">
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input name="dietaryNotes" class="input" type="text" value="${escapeHtml(m.dietaryNotes)}" placeholder="${isSupply ? 'Quantity / notes' : 'Notes / allergies'}">
+          <button type="submit" class="btn-secondary btn-sm" style="white-space:nowrap">Save Slot</button>
+        </div>
+      </form>
+    </article>
+  `;
+}
+
 function renderVotePanel() {
   const panel = document.getElementById('panel-vote');
   const fam = appState.familyData;
   const sync = appState.syncStore;
   const votes = sync.state.votes || [];
   const meals = sync.state.meals || [];
+  const mealSlots = meals.filter((m) => !String(m.slotId || '').startsWith('supply-'));
+  const supplySlots = meals.filter((m) => String(m.slotId || '').startsWith('supply-'));
   const notes = [...(sync.state.notes || [])].sort(
     (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
   );
 
+  const allPolls = getAllDayPolls(fam);
+  const pollDays = [];
+  const seenDayIds = new Set();
+  for (const p of allPolls) {
+    if (!seenDayIds.has(p.dayId)) {
+      seenDayIds.add(p.dayId);
+      pollDays.push({ id: p.dayId, label: p.dayShortTab });
+    }
+  }
+
+  const filteredPolls = appState.activeVoteDayFilter === 'all'
+    ? allPolls
+    : allPolls.filter((p) => p.dayId === appState.activeVoteDayFilter);
+
+  const activeVoterNorm = appState.userName.trim().toLowerCase();
+
   panel.innerHTML = `
     <div class="section-header">
       <div>
-        <h2>Family Polls, Meal Sign-Ups &amp; Shared Notes</h2>
-        <p class="section-lead">Set your name once below, then tap any poll option to vote or claim a cabin meal slot.</p>
+        <h2>Family Polls, Meal Sign-Ups &amp; Shared Supplies</h2>
+        <p class="section-lead">Polls sync live with the Daily Votes tab! Set your name once below, then tap your picks or claim a meal &amp; shared house supply slot.</p>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
         <label class="field-label" for="active-voter-input" style="margin:0">Acting as:</label>
-        <input id="active-voter-input" class="input" style="width:170px;padding:7px 10px" type="text" value="${escapeHtml(appState.userName)}">
+        <input id="active-voter-input" class="input" style="width:min(170px,100%);padding:7px 10px" type="text" value="${escapeHtml(appState.userName)}">
         <button type="button" id="vote-refresh-btn" class="btn-secondary btn-sm">↻ Refresh</button>
       </div>
     </div>
 
-    <h3 style="font-size:20px;margin-bottom:12px">🗳️ Family Activity &amp; Dining Polls</h3>
+    <h3 style="font-size:20px;margin-bottom:10px">🗳️ Family Activity &amp; Dining Polls (${allPolls.length})</h3>
+    <div class="pill-bar" id="vote-day-filter-pills">
+      <button type="button" class="filter-pill ${appState.activeVoteDayFilter === 'all' ? 'active' : ''}" data-vote-day="all">All Decisions (${allPolls.length})</button>
+      ${pollDays.map((d) => `
+        <button type="button" class="filter-pill ${appState.activeVoteDayFilter === d.id ? 'active' : ''}" data-vote-day="${escapeHtml(d.id)}">
+          ${escapeHtml(d.label)}
+        </button>
+      `).join('')}
+    </div>
+
     <div class="grid-2 mb-16">
-      ${fam.defaultPolls.map((poll) => {
+      ${filteredPolls.map((poll) => {
         const pollVotes = votes.filter((v) => v.pollId === poll.id);
         const totalVotes = pollVotes.length;
         const myVote = pollVotes.find(
-          (v) => v.voter.trim().toLowerCase() === appState.userName.trim().toLowerCase()
+          (v) => v.voter.trim().toLowerCase() === activeVoterNorm
         );
+        const leadingText = getLeadingSummary(poll.options || [], pollVotes);
 
         return `
           <article class="card">
             <div class="card-title-row">
-              <h4 class="card-title">${escapeHtml(poll.question)}</h4>
+              <div style="min-width:0;flex:1">
+                <div class="badge-row" style="margin:0 0 6px">
+                  <span class="badge badge-blue">${escapeHtml(poll.dayShortTab)}${poll.timeLabel ? ` • ${escapeHtml(poll.timeLabel)}` : ''}</span>
+                  ${leadingText ? `<span class="badge badge-spruce">${escapeHtml(leadingText)}</span>` : ''}
+                </div>
+                <h4 class="card-title">${escapeHtml(poll.question)}</h4>
+              </div>
               <span class="badge">${totalVotes} vote${totalVotes === 1 ? '' : 's'}</span>
             </div>
             <div class="mt-12">
-              ${poll.options.map((opt) => {
-                const optVotes = pollVotes.filter((v) => v.optionId === opt.id);
-                const pct = totalVotes ? Math.round((optVotes.length / totalVotes) * 100) : 0;
-                const isMine = myVote && myVote.optionId === opt.id;
-                const votersTxt = optVotes.map((v) => v.voter).join(', ');
-                return `
-                  <button type="button" class="poll-option ${isMine ? 'selected' : ''}" data-vote-poll="${escapeHtml(poll.id)}" data-vote-opt="${escapeHtml(opt.id)}" data-vote-label="${escapeHtml(opt.label)}">
-                    <div class="poll-bar-fill" style="width:${pct}%"></div>
-                    <div class="poll-option-inner">
-                      <span>${isMine ? '✅ ' : ''}${escapeHtml(opt.label)}</span>
-                      <span class="mono" style="font-size:12px">${optVotes.length} (${pct}%)</span>
-                    </div>
-                    ${votersTxt ? `<div class="muted" style="position:relative;z-index:1;font-size:11.5px;margin-top:2px">${escapeHtml(votersTxt)}</div>` : ''}
-                  </button>
-                `;
-              }).join('')}
+              ${renderPollOptionsHtml(poll.id, poll.options || [], pollVotes, myVote)}
             </div>
           </article>
         `;
@@ -1091,36 +1320,15 @@ function renderVotePanel() {
 
     <h3 style="font-size:20px;margin:22px 0 12px">🍳 Cabin Meal &amp; Treat Sign-Ups</h3>
     <div class="grid-2 mb-16">
-      ${meals.map((m) => `
-        <article class="card ${m.claimedBy ? 'card-warm' : ''}">
-          <div class="card-title-row">
-            <div>
-              <h4 class="card-title">${escapeHtml(m.label)}</h4>
-              <div class="muted" style="font-size:12.5px">${escapeHtml(m.day)}</div>
-            </div>
-            <span class="badge ${m.claimedBy ? 'badge-spruce' : 'badge-gold'}">
-              ${m.claimedBy ? `Claimed: ${escapeHtml(m.claimedBy)}` : 'Open to Claim'}
-            </span>
-          </div>
-          <form class="meal-claim-form form-stack mt-12" data-meal-id="${escapeHtml(m.slotId)}" data-meal-label="${escapeHtml(m.label)}" data-meal-day="${escapeHtml(m.day)}">
-            <div class="grid-2" style="gap:8px">
-              <div>
-                <label class="field-label">Claimed By</label>
-                <input name="claimedBy" class="input" type="text" value="${escapeHtml(m.claimedBy)}" placeholder="Household / Name">
-              </div>
-              <div>
-                <label class="field-label">Bringing / Dish</label>
-                <input name="dish" class="input" type="text" value="${escapeHtml(m.dish)}" placeholder="e.g. Cinnamon rolls, fruit">
-              </div>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center">
-              <input name="dietaryNotes" class="input" type="text" value="${escapeHtml(m.dietaryNotes)}" placeholder="Notes / allergies">
-              <button type="submit" class="btn-secondary btn-sm" style="white-space:nowrap">Save Slot</button>
-            </div>
-          </form>
-        </article>
-      `).join('')}
+      ${mealSlots.map((m) => renderMealSlotCard(m, false)).join('')}
     </div>
+
+    ${supplySlots.length ? `
+      <h3 style="font-size:20px;margin:22px 0 12px">🧻 Shared House Supplies (Claim to Avoid Duplicates!)</h3>
+      <div class="grid-2 mb-16">
+        ${supplySlots.map((s) => renderMealSlotCard(s, true)).join('')}
+      </div>
+    ` : ''}
 
     <h3 style="font-size:20px;margin:22px 0 12px">📝 Shared Family Notes &amp; Reminders</h3>
     <div class="grid-sidebar">
@@ -1174,6 +1382,13 @@ function renderVotePanel() {
     showToast('Polls & meals synced.');
   });
 
+  panel.querySelector('#vote-day-filter-pills').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-vote-day]');
+    if (!btn) return;
+    appState.activeVoteDayFilter = btn.getAttribute('data-vote-day');
+    renderVotePanel();
+  });
+
   panel.querySelectorAll('[data-vote-poll]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const voterInput = panel.querySelector('#active-voter-input');
@@ -1202,7 +1417,7 @@ function renderVotePanel() {
         dish: form.querySelector('[name="dish"]').value.trim(),
         dietaryNotes: form.querySelector('[name="dietaryNotes"]').value.trim()
       });
-      showToast('Meal slot updated!');
+      showToast('Sign-up slot updated!');
     });
   });
 
