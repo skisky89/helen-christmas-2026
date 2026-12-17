@@ -244,7 +244,6 @@ function initUnlockedApp() {
   appState.syncStore = new FamilySyncStore(fam, () => {
     updateSyncStatusUi();
     if (appState.activeTab === 'checkin') renderCheckinPanel();
-    if (appState.activeTab === 'rooms') renderRoomsPanel();
     if (appState.activeTab === 'vote') renderVotePanel();
     if (appState.activeTab === 'parents' && appState.parentsData) renderSyncSetupStatusOnly();
   });
@@ -384,7 +383,6 @@ function switchTab(tabId) {
     }
     ensureMapRendered(mapPanel, appState.familyData);
   }
-  if (tabId === 'rooms') renderRoomsPanel();
   if (tabId === 'cabin') renderCabinPanel();
   if (tabId === 'vote') renderVotePanel();
   if (tabId === 'parents') renderParentsPanel();
@@ -903,303 +901,6 @@ function renderExplorePanel() {
   });
 }
 
-/* ==================== TAB 4B: ROOMS & NEGOTIATION ==================== */
-
-const QUICK_ROOM_CHIPS = [
-  'Open to swap?',
-  'Saving main level for Grandmas!',
-  'Bribing with coffee duty ☕',
-  'Works for us!'
-];
-
-function roomStatusStyle(status) {
-  if (status === 'Claimed') return { cardClass: 'room-claimed', badgeClass: 'badge-spruce', icon: '✅' };
-  if (status === 'Open to Trade') return { cardClass: 'room-trade', badgeClass: 'badge-gold', icon: '🤝' };
-  if (status === 'Priority Hold (Grandmas)') return { cardClass: 'room-priority', badgeClass: 'badge-blue', icon: '👵' };
-  return { cardClass: '', badgeClass: '', icon: '🟢' };
-}
-
-function renderRoomsPanel() {
-  const panel = document.getElementById('panel-rooms');
-  const sync = appState.syncStore;
-  const rooms = sync.state.rooms || [];
-  const roomNotes = [...(sync.state.roomNotes || [])].sort(
-    (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-  );
-
-  const kingRooms = rooms.filter((r) => r.roomId !== 'room-kids-flex');
-  const claimedCount = kingRooms.filter((r) => r.claimedBy && r.status !== 'Open').length;
-  const tradeCount = rooms.filter((r) => r.status === 'Open to Trade').length;
-  const openCount = kingRooms.length - claimedCount;
-  const roomNameMap = new Map(rooms.map((r) => [r.roomId, r.name]));
-
-  panel.innerHTML = `
-    <div class="section-header">
-      <div>
-        <h2>Cabin Room Claiming &amp; Trade Board</h2>
-        <p class="section-lead">All 5 King bedrooms + kids sleeping setup. Claim a room, mark it Open to Trade, or negotiate swaps live across phones.</p>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <label class="field-label" for="rooms-actor-input" style="margin:0">Acting as:</label>
-        <input id="rooms-actor-input" class="input" style="width:165px;padding:7px 10px" type="text" value="${escapeHtml(appState.userName)}">
-        <button type="button" id="rooms-refresh-btn" class="btn-secondary btn-sm">↻ Refresh</button>
-      </div>
-    </div>
-
-    <div class="pill-bar mb-12" style="align-items:center">
-      <span class="badge badge-spruce">✅ ${claimedCount} / ${kingRooms.length} King Rooms Claimed</span>
-      <span class="badge">🟢 ${openCount} Open</span>
-      ${tradeCount ? `<span class="badge badge-gold">🤝 ${tradeCount} Open to Trade</span>` : ''}
-      ${QUICK_FAMILY_NAMES.map((n) => `<button type="button" class="chip-btn" data-room-actor="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join('')}
-    </div>
-
-    <div class="alert-banner mb-16">
-      <span>👵</span>
-      <span><strong>Accessibility Note:</strong> The 2 main-level King suites (<strong>Main-Level Master</strong> &amp; <strong>Guest King #2</strong>) have <strong>ZERO interior stairs</strong> — priority holds for grandmothers!</span>
-    </div>
-
-    <div class="grid-2 mb-16">
-      ${rooms.map((room) => {
-        const st = roomStatusStyle(room.status);
-        const notesForRoom = roomNotes.filter((n) => n.roomId === room.roomId);
-        const isUnclaimed = !room.claimedBy && room.status === 'Open';
-        const statusOpts = ['Open', 'Claimed', 'Open to Trade', 'Priority Hold (Grandmas)'];
-
-        return `
-          <article class="card room-card ${st.cardClass}">
-            <div class="card-title-row" style="margin-bottom:2px">
-              <div>
-                <h3 class="card-title">🛏️ ${escapeHtml(room.name)}</h3>
-                <div class="muted" style="font-size:12.5px">${escapeHtml(room.level)}</div>
-              </div>
-              <span class="badge ${st.badgeClass}">
-                ${st.icon} ${escapeHtml(room.status)}${room.claimedBy ? ` • ${escapeHtml(room.claimedBy)}` : ''}
-              </span>
-            </div>
-
-            <div class="badge-row" style="margin:2px 0">
-              ${(room.features || []).map((f) => `<span class="badge">${escapeHtml(f)}</span>`).join('')}
-            </div>
-
-            <p style="font-size:13.5px;margin:0">${escapeHtml(room.highlight)}</p>
-            ${room.suggestedFor ? `<p class="muted" style="font-size:12.5px;margin:0"><strong>Best fit:</strong> ${escapeHtml(room.suggestedFor)}</p>` : ''}
-
-            ${isUnclaimed ? `
-              <div style="display:flex;gap:8px;flex-wrap:wrap">
-                <button type="button" class="btn-primary btn-sm" data-quick-claim="${escapeHtml(room.roomId)}">
-                  ✋ Quick Claim as ${escapeHtml(appState.userName)}
-                </button>
-              </div>
-            ` : ''}
-
-            <form class="room-claim-form form-stack" data-room-id="${escapeHtml(room.roomId)}" data-room-name="${escapeHtml(room.name)}" data-room-level="${escapeHtml(room.level)}">
-              <div class="grid-2" style="gap:8px">
-                <div>
-                  <label class="field-label">Claimed By</label>
-                  <input name="claimedBy" class="input" type="text" maxlength="60" value="${escapeHtml(room.claimedBy)}" placeholder="Name / Household">
-                </div>
-                <div>
-                  <label class="field-label">Room Status</label>
-                  <select name="status" class="select">
-                    ${statusOpts.map((opt) => `<option value="${escapeHtml(opt)}" ${room.status === opt ? 'selected' : ''}>${escapeHtml(opt)}</option>`).join('')}
-                  </select>
-                </div>
-              </div>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <input name="tradeNote" class="input" style="flex:1;min-width:180px" type="text" maxlength="180" value="${escapeHtml(room.tradeNote)}" placeholder="Who's sleeping here / trade terms (e.g. 'Open to swap for quiet room')">
-                <button type="submit" class="btn-secondary btn-sm" style="white-space:nowrap">Save Room</button>
-              </div>
-            </form>
-
-            <div class="room-thread">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-                <strong style="font-size:12.5px;color:var(--muted)">💬 Room Negotiation &amp; Notes (${notesForRoom.length})</strong>
-              </div>
-              ${notesForRoom.length ? `
-                <div class="room-msg-list">
-                  ${notesForRoom.map((n) => `
-                    <div class="room-msg">
-                      <div class="room-msg-head">
-                        <span><strong>${escapeHtml(n.author)}</strong> • <span class="muted" style="font-size:11.5px">${escapeHtml(formatTimeAgo(n.timestamp))}</span></span>
-                        <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px;font-size:11px" data-del-room-note="${escapeHtml(n.id)}" title="Remove message">✕</button>
-                      </div>
-                      <div>${escapeHtml(n.text)}</div>
-                    </div>
-                  `).join('')}
-                </div>
-              ` : '<p class="muted" style="font-size:12px;margin:4px 0 8px">No swap offers or comments yet.</p>'}
-
-              <div class="quick-chips" style="margin-bottom:6px">
-                ${QUICK_ROOM_CHIPS.map((c) => `<button type="button" class="chip-btn" data-room-chip="${escapeHtml(c)}" data-chip-target="${escapeHtml(room.roomId)}">${escapeHtml(c)}</button>`).join('')}
-              </div>
-
-              <form class="room-note-form" data-note-room="${escapeHtml(room.roomId)}" style="display:flex;gap:6px">
-                <input name="text" class="input" type="text" required maxlength="300" placeholder="Propose a swap or add room note...">
-                <button type="submit" class="btn-secondary btn-sm" style="white-space:nowrap">Send</button>
-              </form>
-            </div>
-          </article>
-        `;
-      }).join('')}
-    </div>
-
-    <article class="card card-warm">
-      <div class="card-title-row">
-        <div>
-          <h3 class="card-title">🤝 All-House Trade Board &amp; Floorplan Chat</h3>
-          <p class="muted" style="margin:2px 0 0">Combined timeline of all swap offers, room trades, and kids sleeping coordination.</p>
-        </div>
-      </div>
-
-      <form id="general-room-note-form" class="mt-12 mb-12" style="display:flex;gap:8px;flex-wrap:wrap">
-        <input id="general-room-note-input" class="input" style="flex:1;min-width:220px" type="text" required maxlength="300" placeholder="Ask the group about overall room splits or pack-n-play placement...">
-        <button type="submit" class="btn-primary btn-sm">Post to Trade Board</button>
-      </form>
-
-      <div class="timeline-list">
-        ${roomNotes.length ? roomNotes.map((n) => `
-          <div class="timeline-item">
-            <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:2px">
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <strong>${escapeHtml(n.author)}</strong>
-                <span class="badge badge-gold">${escapeHtml(roomNameMap.get(n.roomId) || 'General Floorplan')}</span>
-              </div>
-              <div style="display:flex;gap:6px;align-items:center">
-                <span class="muted" style="font-size:12px">${escapeHtml(formatTimeAgo(n.timestamp))}</span>
-                <button type="button" class="btn-ghost btn-sm" style="padding:2px 6px;font-size:11px" data-del-room-note="${escapeHtml(n.id)}" title="Remove">✕</button>
-              </div>
-            </div>
-            <div style="font-size:13.5px">${escapeHtml(n.text)}</div>
-          </div>
-        `).join('') : '<p class="muted" style="margin:0">No room trades or floorplan notes yet — claim a room above or drop an offer!</p>'}
-      </div>
-    </article>
-  `;
-
-  panel.querySelector('#rooms-actor-input').addEventListener('change', (e) => {
-    saveUserName(e.target.value);
-    renderRoomsPanel();
-  });
-
-  panel.querySelectorAll('[data-room-actor]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      saveUserName(btn.getAttribute('data-room-actor'));
-      renderRoomsPanel();
-    });
-  });
-
-  panel.querySelector('#rooms-refresh-btn').addEventListener('click', async () => {
-    await appState.syncStore.syncNow();
-    showToast('Rooms & trade board synced.');
-  });
-
-  panel.querySelectorAll('[data-quick-claim]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const roomId = btn.getAttribute('data-quick-claim');
-      const room = rooms.find((r) => r.roomId === roomId);
-      const actor = (panel.querySelector('#rooms-actor-input').value || '').trim() || appState.userName;
-      saveUserName(actor);
-      await appState.syncStore.dispatch({
-        action: 'claimRoom',
-        roomId,
-        roomName: room?.name || roomId,
-        level: room?.level || '',
-        claimedBy: actor,
-        status: 'Claimed',
-        tradeNote: room?.tradeNote || ''
-      });
-      showToast(`${room?.name || 'Room'} claimed for ${actor}!`);
-    });
-  });
-
-  panel.querySelectorAll('.room-claim-form').forEach((form) => {
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const roomId = form.getAttribute('data-room-id');
-      const roomName = form.getAttribute('data-room-name');
-      const level = form.getAttribute('data-room-level');
-      const claimedBy = form.querySelector('[name="claimedBy"]').value.trim();
-      let status = form.querySelector('[name="status"]').value;
-      if (claimedBy && status === 'Open') {
-        status = 'Claimed';
-      }
-      if (!claimedBy && status === 'Claimed') {
-        status = 'Open';
-      }
-      const tradeNote = form.querySelector('[name="tradeNote"]').value.trim();
-
-      await appState.syncStore.dispatch({
-        action: 'claimRoom',
-        roomId,
-        roomName,
-        level,
-        claimedBy,
-        status,
-        tradeNote
-      });
-      showToast(`${roomName} updated (${status})!`);
-    });
-  });
-
-  panel.querySelectorAll('[data-room-chip]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const targetId = btn.getAttribute('data-chip-target');
-      const form = panel.querySelector(`.room-note-form[data-note-room="${targetId}"]`);
-      if (form) {
-        form.querySelector('[name="text"]').value = btn.getAttribute('data-room-chip');
-      }
-    });
-  });
-
-  panel.querySelectorAll('.room-note-form').forEach((form) => {
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const roomId = form.getAttribute('data-note-room');
-      const text = form.querySelector('[name="text"]').value.trim();
-      const author = (panel.querySelector('#rooms-actor-input').value || '').trim() || appState.userName;
-      if (!text) return;
-      saveUserName(author);
-      await appState.syncStore.dispatch({
-        action: 'addRoomNote',
-        id: `rmn-${Date.now()}`,
-        timestamp: new Date().toISOString(),
-        author,
-        roomId,
-        text
-      });
-      showToast('Room note posted!');
-    });
-  });
-
-  panel.querySelector('#general-room-note-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const input = panel.querySelector('#general-room-note-input');
-    const text = input.value.trim();
-    const author = (panel.querySelector('#rooms-actor-input').value || '').trim() || appState.userName;
-    if (!text) return;
-    saveUserName(author);
-    await appState.syncStore.dispatch({
-      action: 'addRoomNote',
-      id: `rmn-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      author,
-      roomId: 'general',
-      text
-    });
-    showToast('Posted to Room Trade Board!');
-  });
-
-  panel.querySelectorAll('[data-del-room-note]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      await appState.syncStore.dispatch({
-        action: 'deleteRoomNote',
-        id: btn.getAttribute('data-del-room-note')
-      });
-      showToast('Room message removed.');
-    });
-  });
-}
-
 /* ==================== TAB 5: CABIN & SAFETY ==================== */
 
 function renderCabinPanel() {
@@ -1240,9 +941,6 @@ function renderCabinPanel() {
         <ul style="padding-left:18px;font-size:13px;display:flex;flex-direction:column;gap:6px">
           ${hb.roomList.map((r) => `<li><strong>${escapeHtml(r.name)}</strong> <span class="badge">${escapeHtml(r.level)}</span> — ${escapeHtml(r.highlight)}</li>`).join('')}
         </ul>
-        <div style="margin-top:12px">
-          <button type="button" id="cabin-jump-rooms-btn" class="btn-primary btn-sm">🛏️ Open Room Claiming &amp; Trade Board →</button>
-        </div>
       </article>
     </div>
 
@@ -1308,11 +1006,6 @@ function renderCabinPanel() {
       </article>
     </div>
   `;
-
-  panel.querySelector('#cabin-jump-rooms-btn').addEventListener('click', () => {
-    switchTab('rooms');
-    document.querySelector('.tab-nav')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
 
   panel.querySelector('#copy-cabin-addr-btn').addEventListener('click', async () => {
     try {
