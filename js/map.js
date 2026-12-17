@@ -6,6 +6,7 @@ const CATEGORY_META = {
   cabin: { label: 'Home Base Cabin', color: '#9E2A2B', emoji: '🏡' },
   attraction: { label: 'Attractions & Parks', color: '#1B3B2F', emoji: '🌲' },
   dining: { label: 'Dining & Groceries', color: '#C8923A', emoji: '🥨' },
+  drinks: { label: 'Wineries & Breweries', color: '#6B2D5C', emoji: '🍷' },
   medical: { label: 'Urgent Care, ER & Pharmacy', color: '#2B5D7C', emoji: '🏥' }
 };
 
@@ -52,6 +53,22 @@ export function buildAllMapPoints(familyData) {
         note: d.holidayHours,
         lat: d.lat,
         lng: d.lng
+      });
+    }
+  }
+
+  for (const v of familyData.drinksGuide?.venues || []) {
+    if (typeof v.lat === 'number' && typeof v.lng === 'number') {
+      points.push({
+        id: `drink-${v.id}`,
+        category: 'drinks',
+        name: v.name,
+        subtitle: `${v.kind} • ${v.distance}`,
+        address: v.address,
+        phone: v.phone,
+        note: `${v.dec24Status} • ${v.dec25Status}`,
+        lat: v.lat,
+        lng: v.lng
       });
     }
   }

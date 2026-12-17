@@ -24,6 +24,7 @@ const appState = {
   activeVoteDayFilter: 'all',
   activeExploreTag: 'all',
   activeDiningFilter: 'all',
+  activeDrinksFilter: 'all',
   heights: loadHeights(),
   checks: loadChecks(),
   userName: loadUserName(),
@@ -246,6 +247,10 @@ function initUnlockedApp() {
     updateSyncStatusUi();
     if (appState.activeTab === 'checkin') renderCheckinPanel();
     if (appState.activeTab === 'itinerary') renderItineraryPanel();
+    if (appState.activeTab === 'explore') {
+      // Explore doesn't depend on sync state
+    }
+    if (appState.activeTab === 'drinks') renderDrinksPanel();
     if (appState.activeTab === 'vote') renderVotePanel();
     if (appState.activeTab === 'parents' && appState.parentsData) renderSyncSetupStatusOnly();
   });
@@ -377,6 +382,7 @@ function switchTab(tabId) {
   if (tabId === 'checkin') renderCheckinPanel();
   if (tabId === 'itinerary') renderItineraryPanel();
   if (tabId === 'explore') renderExplorePanel();
+  if (tabId === 'drinks') renderDrinksPanel();
   if (tabId === 'map') {
     const mapPanel = document.getElementById('panel-map');
     if (!appState.mapInitialized) {
@@ -961,7 +967,7 @@ function renderExplorePanel() {
     { id: 'all', label: `All (${fam.attractions.length})` },
     { id: 'toddler', label: '🧸 3yo Friendly' },
     { id: 'bigKids', label: '🎯 11yo & Big Cousins' },
-    { id: 'grandmother', label: '👵 Grandmother Accessible' },
+    { id: 'accessible', label: '♿ Accessible' },
     { id: 'indoor', label: '🏠 Indoor / Rain-Safe' },
     { id: 'openDec25', label: '🎄 Open Dec 25' },
     { id: 'groupDiscount', label: '🎟️ 10+ Group Discounts' }
@@ -1132,6 +1138,168 @@ function renderExplorePanel() {
     appState.activeDiningFilter = btn.getAttribute('data-din-tag');
     renderExplorePanel();
   });
+}
+
+/* ==================== TAB 4: WINERIES & BREWERIES ==================== */
+
+function renderDrinksPanel() {
+  const panel = document.getElementById('panel-drinks');
+  const fam = appState.familyData;
+  const guide = fam.drinksGuide || { holidayTips: [], venues: [] };
+  const venues = guide.venues || [];
+  const tips = guide.holidayTips || [];
+  const allPolls = getAllDayPolls(fam);
+  const drinksPoll = allPolls.find((p) => p.id === 'poll-winery-brewery');
+  const votes = appState.syncStore?.state?.votes || [];
+  const activeVoterNorm = appState.userName.trim().toLowerCase();
+
+  const wineryCount = venues.filter((v) => (v.tags || []).includes('winery')).length;
+  const breweryCount = venues.filter((v) => (v.tags || []).includes('brewery')).length;
+
+  const filters = [
+    { id: 'all', label: `All (${venues.length})` },
+    { id: 'winery', label: `🍷 Wineries (${wineryCount})` },
+    { id: 'brewery', label: `🍺 Breweries (${breweryCount})` },
+    { id: 'kidFriendly', label: '🧒 Kid-Friendly' },
+    { id: 'openDec24', label: '🎄 Open Dec 24' },
+    { id: 'trainDay', label: '🚂 Wed Train Day' },
+    { id: 'accessible', label: '♿ Accessible' }
+  ];
+
+  const filteredVenues = appState.activeDrinksFilter === 'all'
+    ? venues
+    : venues.filter((v) => (v.tags || []).includes(appState.activeDrinksFilter));
+
+  const dec24BadgeClass = (status) => {
+    const s = String(status || '').toLowerCase();
+    if (s.startsWith('open')) return 'badge-spruce';
+    if (s.startsWith('closed')) return 'badge-cranberry';
+    return 'badge-gold';
+  };
+
+  panel.innerHTML = `
+    <div class="section-header">
+      <div>
+        <h2>Wineries, Breweries &amp; Holiday Hours</h2>
+        <p class="section-lead">Closest spots from our Sautee Nacoochee cabin, verified Christmas Eve / Day hours, kid-friendly setups, and group policies for ~15 people.</p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <span class="badge badge-spruce">🍷 ${wineryCount} Wineries</span>
+        <span class="badge badge-gold">🍺 ${breweryCount} Craft Breweries</span>
+      </div>
+    </div>
+
+    ${tips.length ? `
+      <article class="card card-warm mb-16">
+        <h3 class="card-title">🎄 Christmas Week Tips (Dec 21–26)</h3>
+        <ul style="padding-left:18px;font-size:13.5px;display:flex;flex-direction:column;gap:6px;margin-top:8px">
+          ${tips.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}
+        </ul>
+      </article>
+    ` : ''}
+
+    <div class="pill-bar" id="drinks-filter-pills">
+      ${filters.map((f) => `
+        <button type="button" class="filter-pill ${appState.activeDrinksFilter === f.id ? 'active' : ''}" data-drinks-filter="${escapeHtml(f.id)}">
+          ${escapeHtml(f.label)}
+        </button>
+      `).join('')}
+    </div>
+
+    <div class="grid-3 mb-16" id="drinks-venues-grid">
+      ${filteredVenues.map((v) => `
+        <article class="card">
+          <div class="card-title-row">
+            <h3 class="card-title">${escapeHtml(v.name)}</h3>
+          </div>
+          <div class="badge-row">
+            <span class="badge">${(v.tags || []).includes('winery') ? '🍷' : '🍺'} ${escapeHtml(v.kind)}</span>
+            <span class="badge badge-blue">${escapeHtml(v.distance)}</span>
+            <span class="badge ${dec24BadgeClass(v.dec24Status)}">${escapeHtml(v.dec24Status)}</span>
+            <span class="badge badge-cranberry">${escapeHtml(v.dec25Status)}</span>
+          </div>
+          <p style="font-size:13px"><strong>Regular Hours:</strong> ${escapeHtml(v.regularHours)}</p>
+          <p style="font-size:13px"><strong>Group Policy:</strong> ${escapeHtml(v.groupPolicy)}</p>
+          <p style="font-size:13px"><strong>Kids &amp; Access:</strong> ${escapeHtml(v.kidsAndAccess)}</p>
+          <p class="muted" style="font-size:13px">${escapeHtml(v.highlights)}</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+            <a class="btn-secondary btn-sm" href="${mapsQueryUrl(v)}" target="_blank" rel="noopener">🧭 Directions</a>
+            ${v.phone ? `<a class="btn-ghost btn-sm" href="tel:${escapeHtml(v.phone)}">📞 ${escapeHtml(v.phone)}</a>` : ''}
+          </div>
+        </article>
+      `).join('')}
+    </div>
+
+    ${drinksPoll ? (() => {
+      const slotSummary = getSlotInterestSummary(drinksPoll.id, drinksPoll.options || [], votes);
+      return `
+        <hr style="border:none;border-top:1px solid var(--border);margin:26px 0">
+        <div class="section-header">
+          <div>
+            <h2>❤️ Gauge Family Interest</h2>
+            <p class="section-lead">Tap the wineries or breweries you'd like to visit — likes sync live with the Likes &amp; Meals board.</p>
+          </div>
+        </div>
+        <div class="voter-bar no-print">
+          <div class="voter-bar-main">
+            <label class="field-label" for="drinks-voter-input" style="margin:0">Liking as:</label>
+            <input id="drinks-voter-input" class="input voter-bar-input" type="text" maxlength="50" value="${escapeHtml(appState.userName)}" placeholder="Your name">
+            <div class="quick-chips">
+              ${QUICK_FAMILY_NAMES.map((n) => `<button type="button" class="chip-btn" data-set-voter="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join('')}
+            </div>
+          </div>
+          <button type="button" id="drinks-refresh-btn" class="btn-secondary btn-sm">↻ Refresh Likes</button>
+        </div>
+        <article class="card">
+          <div class="card-title-row">
+            <div style="min-width:0;flex:1">
+              <div class="badge-row" style="margin:0 0 6px">
+                <span class="badge badge-blue">🍷 ${escapeHtml(drinksPoll.dayDateLabel)}</span>
+                ${slotSummary.badgeText ? `<span class="badge badge-spruce">${escapeHtml(slotSummary.badgeText)}</span>` : ''}
+              </div>
+              <h3 class="card-title">${escapeHtml(drinksPoll.question)}</h3>
+            </div>
+            <span class="badge">${slotSummary.totalLikes} like${slotSummary.totalLikes === 1 ? '' : 's'}</span>
+          </div>
+          <div class="mt-12">
+            ${renderLikeOptionsHtml(drinksPoll.id, drinksPoll.options || [], votes, activeVoterNorm)}
+          </div>
+        </article>
+      `;
+    })() : ''}
+  `;
+
+  panel.querySelector('#drinks-filter-pills').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-drinks-filter]');
+    if (!btn) return;
+    appState.activeDrinksFilter = btn.getAttribute('data-drinks-filter');
+    renderDrinksPanel();
+  });
+
+  if (drinksPoll) {
+    panel.querySelector('#drinks-voter-input')?.addEventListener('change', (e) => {
+      saveUserName(e.target.value);
+      renderDrinksPanel();
+    });
+
+    panel.querySelectorAll('[data-set-voter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        saveUserName(btn.getAttribute('data-set-voter'));
+        renderDrinksPanel();
+      });
+    });
+
+    panel.querySelector('#drinks-refresh-btn')?.addEventListener('click', async () => {
+      await appState.syncStore.syncNow();
+      showToast('Likes synced with family!');
+    });
+
+    panel.querySelectorAll('[data-like-poll]').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        handleOptionLikeClick(btn, panel.querySelector('#drinks-voter-input'))
+      );
+    });
+  }
 }
 
 /* ==================== TAB 5: CABIN & SAFETY ==================== */
