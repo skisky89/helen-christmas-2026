@@ -593,7 +593,7 @@ function renderCheckinPanel() {
   });
 }
 
-/* ==================== TAB 2: DAY-BY-DAY VOTING & LOCKED PLANS ==================== */
+/* ==================== TAB 2: DAY-BY-DAY ACTIVITY IDEAS & LOCKED PLANS ==================== */
 
 function getAllDayPolls(familyData) {
   const polls = [];
@@ -624,42 +624,105 @@ function getAllDayPolls(familyData) {
   return polls;
 }
 
-function getLeadingSummary(options, pollVotes) {
-  if (!pollVotes.length) return '';
-  const counts = options.map((opt) => ({
-    opt,
-    count: pollVotes.filter((v) => v.optionId === opt.id).length
-  }));
-  const maxCount = Math.max(...counts.map((c) => c.count));
-  if (maxCount <= 0) return '';
-  const winners = counts.filter((c) => c.count === maxCount);
-  if (winners.length > 1) {
-    return `Tied (${winners.length}-way @ ${maxCount})`;
+function getOptionLikers(votes, slotPollId, optionId) {
+  const likersByNorm = new Map();
+  const likeKey = `${slotPollId}__${optionId}`;
+  // Seed from legacy single-choice rows first to preserve prior live entries
+  for (const v of votes || []) {
+    if (v.pollId === slotPollId && v.optionId === optionId) {
+      const display = String(v.voter || '').trim();
+      const norm = display.toLowerCase();
+      if (norm) likersByNorm.set(norm, display);
+    }
   }
-  const label = winners[0].opt.label || '';
-  const short = label.length > 40 ? `${label.slice(0, 38)}…` : label;
-  return `Leading: ${short}`;
+  // Apply per-option like/unlike overrides
+  for (const v of votes || []) {
+    if (v.pollId === likeKey) {
+      const display = String(v.voter || '').trim();
+      const norm = display.toLowerCase();
+      if (!norm) continue;
+      if (v.optionId === 'liked') {
+        likersByNorm.set(norm, display);
+      } else {
+        likersByNorm.delete(norm);
+      }
+    }
+  }
+  return Array.from(likersByNorm.values());
 }
 
-function renderPollOptionsHtml(pollId, options, pollVotes, myVote) {
-  const totalVotes = pollVotes.length;
-  return (options || []).map((opt) => {
-    const optVotes = pollVotes.filter((v) => v.optionId === opt.id);
-    const pct = totalVotes ? Math.round((optVotes.length / totalVotes) * 100) : 0;
-    const isMine = !!(myVote && myVote.optionId === opt.id);
-    const votersTxt = optVotes.map((v) => v.voter).join(', ');
+function getSlotInterestSummary(slotPollId, options, votes) {
+  const uniqueLikers = new Set();
+  let totalLikes = 0;
+  const counts = (options || []).map((opt) => {
+    const likers = getOptionLikers(votes, slotPollId, opt.id);
+    totalLikes += likers.length;
+    for (const name of likers) {
+      uniqueLikers.add(name.toLowerCase());
+    }
+    return { opt, likers, count: likers.length };
+  });
+  const maxCount = counts.length ? Math.max(...counts.map((c) => c.count)) : 0;
+  let badgeText = '';
+  if (maxCount > 0) {
+    const winners = counts.filter((c) => c.count === maxCount);
+    if (winners.length > 1) {
+      badgeText = `Tied Top (${winners.length}-way @ ${maxCount})`;
+    } else {
+      const label = winners[0].opt.label || '';
+      const short = label.length > 38 ? `${label.slice(0, 36)}…` : label;
+      badgeText = `Top Interest: ${short}`;
+    }
+  }
+  return { totalLikes, uniqueLikerCount: uniqueLikers.size, counts, badgeText };
+}
+
+function renderLikeOptionsHtml(slotPollId, options, votes, activeVoterNorm) {
+  const summary = getSlotInterestSummary(slotPollId, options, votes);
+  const denom = summary.uniqueLikerCount;
+  return summary.counts.map(({ opt, likers, count }) => {
+    const pct = denom ? Math.round((count / denom) * 100) : 0;
+    const isMine = likers.some((n) => n.trim().toLowerCase() === activeVoterNorm);
+    const likersTxt = likers.join(', ');
     return `
-      <button type="button" class="poll-option ${isMine ? 'selected' : ''}" data-vote-poll="${escapeHtml(pollId)}" data-vote-opt="${escapeHtml(opt.id)}" data-vote-label="${escapeHtml(opt.label)}">
+      <button type="button" class="poll-option ${isMine ? 'liked' : ''}" aria-pressed="${isMine ? 'true' : 'false'}" data-like-poll="${escapeHtml(slotPollId)}" data-like-opt="${escapeHtml(opt.id)}" data-like-label="${escapeHtml(opt.label)}">
         <div class="poll-bar-fill" style="width:${pct}%"></div>
         <div class="poll-option-inner">
-          <span>${isMine ? '✅ ' : ''}${escapeHtml(opt.label)}</span>
-          <span class="mono" style="font-size:12px;flex:0 0 auto">${optVotes.length} (${pct}%)</span>
+          <span>${escapeHtml(opt.label)}</span>
+          <span class="like-pill ${isMine ? 'is-liked' : ''}">${isMine ? '❤️' : '🤍'} ${count}</span>
         </div>
         ${opt.detail ? `<div class="poll-option-detail">${escapeHtml(opt.detail)}</div>` : ''}
-        ${votersTxt ? `<div class="muted" style="position:relative;z-index:1;font-size:11.5px;margin-top:3px"><strong>Voted:</strong> ${escapeHtml(votersTxt)}</div>` : ''}
+        ${likersTxt ? `<div class="muted" style="position:relative;z-index:1;font-size:11.5px;margin-top:3px"><strong>Liked by:</strong> ${escapeHtml(likersTxt)}</div>` : ''}
       </button>
     `;
   }).join('');
+}
+
+async function handleOptionLikeClick(btn, voterInputEl) {
+  const slotPollId = btn.getAttribute('data-like-poll');
+  const optionId = btn.getAttribute('data-like-opt');
+  const optionLabel = btn.getAttribute('data-like-label') || optionId;
+  const voter = (voterInputEl?.value || '').trim() || 'Family Member';
+  saveUserName(voter);
+
+  const voterNorm = voter.trim().toLowerCase();
+  const currentVotes = appState.syncStore?.state?.votes || [];
+  const currentlyLiked = getOptionLikers(currentVotes, slotPollId, optionId)
+    .some((n) => n.trim().toLowerCase() === voterNorm);
+
+  await appState.syncStore.dispatch({
+    action: 'vote',
+    pollId: `${slotPollId}__${optionId}`,
+    optionId: currentlyLiked ? 'unliked' : 'liked',
+    optionLabel,
+    voter
+  });
+
+  showToast(
+    currentlyLiked
+      ? `Removed like for ${voter}.`
+      : `❤️ Liked for ${voter}!`
+  );
 }
 
 function renderItineraryPanel() {
@@ -671,9 +734,16 @@ function renderItineraryPanel() {
   const activeVoterNorm = appState.userName.trim().toLowerCase();
 
   const allPolls = getAllDayPolls(fam);
-  const myVotedCount = allPolls.filter((p) =>
-    votes.some((v) => v.pollId === p.id && v.voter.trim().toLowerCase() === activeVoterNorm)
-  ).length;
+  const myLikedCount = allPolls.reduce(
+    (sum, p) =>
+      sum +
+      (p.options || []).filter((opt) =>
+        getOptionLikers(votes, p.id, opt.id).some(
+          (n) => n.trim().toLowerCase() === activeVoterNorm
+        )
+      ).length,
+    0
+  );
   const lockedCount = days.reduce(
     (acc, d) => acc + (d.blocks || []).filter((b) => b.type === 'locked').length,
     0
@@ -686,24 +756,24 @@ function renderItineraryPanel() {
   panel.innerHTML = `
     <div class="section-header">
       <div>
-        <h2>Day-by-Day Voting Plans (Dec 21–26)</h2>
-        <p class="section-lead">Wed Dec 23's Blue Ridge Holiday Express train is locked in (tickets purchased!). Tap your picks below for every other day — all votes sync live with the family.</p>
+        <h2>Day-by-Day Activity Ideas &amp; Likes (Dec 21–26)</h2>
+        <p class="section-lead">Wed Dec 23's Blue Ridge Holiday Express train is locked in (tickets purchased!). Like every activity or dining idea that sounds fun — tap once to like, tap again to unlike.</p>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <span class="badge badge-cranberry">🎟️ ${lockedCount} Locked (Wed Train)</span>
-        <span class="badge badge-spruce">${myVotedCount} / ${allPolls.length} Voted (${escapeHtml(appState.userName)})</span>
+        <span class="badge badge-spruce">❤️ ${myLikedCount} Liked (${escapeHtml(appState.userName)})</span>
       </div>
     </div>
 
     <div class="voter-bar no-print">
       <div class="voter-bar-main">
-        <label class="field-label" for="itinerary-voter-input" style="margin:0">Voting as:</label>
+        <label class="field-label" for="itinerary-voter-input" style="margin:0">Liking as:</label>
         <input id="itinerary-voter-input" class="input voter-bar-input" type="text" maxlength="50" value="${escapeHtml(appState.userName)}" placeholder="Your name">
         <div class="quick-chips">
           ${QUICK_FAMILY_NAMES.map((n) => `<button type="button" class="chip-btn" data-set-voter="${escapeHtml(n)}">${escapeHtml(n)}</button>`).join('')}
         </div>
       </div>
-      <button type="button" id="itinerary-refresh-btn" class="btn-secondary btn-sm">↻ Refresh Votes</button>
+      <button type="button" id="itinerary-refresh-btn" class="btn-secondary btn-sm">↻ Refresh Likes</button>
     </div>
 
     <div class="pill-bar" id="day-filter-pills">
@@ -775,26 +845,21 @@ function renderItineraryPanel() {
                 }
 
                 if (block.type === 'vote') {
-                  const pollVotes = votes.filter((v) => v.pollId === block.pollId);
-                  const totalVotes = pollVotes.length;
-                  const myVote = pollVotes.find(
-                    (v) => v.voter.trim().toLowerCase() === activeVoterNorm
-                  );
-                  const leadingText = getLeadingSummary(block.options || [], pollVotes);
+                  const slotSummary = getSlotInterestSummary(block.pollId, block.options || [], votes);
                   return `
                     <div class="day-vote-slot">
                       <div class="day-vote-header">
                         <div style="min-width:0;flex:1">
                           <div class="badge-row" style="margin:0 0 5px">
-                            <span class="badge badge-blue">🗳️ ${escapeHtml(block.timeLabel)}</span>
-                            ${leadingText ? `<span class="badge badge-spruce">${escapeHtml(leadingText)}</span>` : ''}
+                            <span class="badge badge-blue">⏰ ${escapeHtml(block.timeLabel)}</span>
+                            ${slotSummary.badgeText ? `<span class="badge badge-spruce">${escapeHtml(slotSummary.badgeText)}</span>` : ''}
                           </div>
                           <h4 style="font-size:16px;margin:0">${escapeHtml(block.question)}</h4>
                         </div>
-                        <span class="badge">${totalVotes} vote${totalVotes === 1 ? '' : 's'}</span>
+                        <span class="badge">${slotSummary.totalLikes} like${slotSummary.totalLikes === 1 ? '' : 's'}</span>
                       </div>
                       <div>
-                        ${renderPollOptionsHtml(block.pollId, block.options || [], pollVotes, myVote)}
+                        ${renderLikeOptionsHtml(block.pollId, block.options || [], votes, activeVoterNorm)}
                       </div>
                     </div>
                   `;
@@ -823,7 +888,7 @@ function renderItineraryPanel() {
 
   panel.querySelector('#itinerary-refresh-btn').addEventListener('click', async () => {
     await appState.syncStore.syncNow();
-    showToast('Votes synced with family!');
+    showToast('Likes synced with family!');
   });
 
   panel.querySelector('#day-filter-pills').addEventListener('click', (e) => {
@@ -842,20 +907,10 @@ function renderItineraryPanel() {
     });
   });
 
-  panel.querySelectorAll('[data-vote-poll]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const voterInput = panel.querySelector('#itinerary-voter-input');
-      const voter = (voterInput?.value || '').trim() || 'Family Member';
-      saveUserName(voter);
-      await appState.syncStore.dispatch({
-        action: 'vote',
-        pollId: btn.getAttribute('data-vote-poll'),
-        optionId: btn.getAttribute('data-vote-opt'),
-        optionLabel: btn.getAttribute('data-vote-label'),
-        voter
-      });
-      showToast(`Vote saved for ${voter}!`);
-    });
+  panel.querySelectorAll('[data-like-poll]').forEach((btn) => {
+    btn.addEventListener('click', () =>
+      handleOptionLikeClick(btn, panel.querySelector('#itinerary-voter-input'))
+    );
   });
 }
 
@@ -1265,23 +1320,27 @@ function renderVotePanel() {
     : allPolls.filter((p) => p.dayId === appState.activeVoteDayFilter);
 
   const activeVoterNorm = appState.userName.trim().toLowerCase();
+  const totalAllLikes = allPolls.reduce(
+    (sum, p) => sum + getSlotInterestSummary(p.id, p.options || [], votes).totalLikes,
+    0
+  );
 
   panel.innerHTML = `
     <div class="section-header">
       <div>
-        <h2>Family Polls, Meal Sign-Ups &amp; Shared Supplies</h2>
-        <p class="section-lead">Polls sync live with the Daily Votes tab! Set your name once below, then tap your picks or claim a meal &amp; shared house supply slot.</p>
+        <h2>Family Interest Board, Meals &amp; Shared Supplies</h2>
+        <p class="section-lead">Likes sync live with the Daily Plans tab! Set your name once below, then like any activities that sound fun or claim a meal &amp; shared supply slot.</p>
       </div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <label class="field-label" for="active-voter-input" style="margin:0">Acting as:</label>
+        <label class="field-label" for="active-voter-input" style="margin:0">Liking as:</label>
         <input id="active-voter-input" class="input" style="width:min(170px,100%);padding:7px 10px" type="text" value="${escapeHtml(appState.userName)}">
         <button type="button" id="vote-refresh-btn" class="btn-secondary btn-sm">↻ Refresh</button>
       </div>
     </div>
 
-    <h3 style="font-size:20px;margin-bottom:10px">🗳️ Family Activity &amp; Dining Polls (${allPolls.length})</h3>
+    <h3 style="font-size:20px;margin-bottom:10px">❤️ Activity &amp; Dining Interest (${allPolls.length} Slots • ${totalAllLikes} Likes)</h3>
     <div class="pill-bar" id="vote-day-filter-pills">
-      <button type="button" class="filter-pill ${appState.activeVoteDayFilter === 'all' ? 'active' : ''}" data-vote-day="all">All Decisions (${allPolls.length})</button>
+      <button type="button" class="filter-pill ${appState.activeVoteDayFilter === 'all' ? 'active' : ''}" data-vote-day="all">All Slots (${allPolls.length})</button>
       ${pollDays.map((d) => `
         <button type="button" class="filter-pill ${appState.activeVoteDayFilter === d.id ? 'active' : ''}" data-vote-day="${escapeHtml(d.id)}">
           ${escapeHtml(d.label)}
@@ -1291,12 +1350,7 @@ function renderVotePanel() {
 
     <div class="grid-2 mb-16">
       ${filteredPolls.map((poll) => {
-        const pollVotes = votes.filter((v) => v.pollId === poll.id);
-        const totalVotes = pollVotes.length;
-        const myVote = pollVotes.find(
-          (v) => v.voter.trim().toLowerCase() === activeVoterNorm
-        );
-        const leadingText = getLeadingSummary(poll.options || [], pollVotes);
+        const slotSummary = getSlotInterestSummary(poll.id, poll.options || [], votes);
 
         return `
           <article class="card">
@@ -1304,14 +1358,14 @@ function renderVotePanel() {
               <div style="min-width:0;flex:1">
                 <div class="badge-row" style="margin:0 0 6px">
                   <span class="badge badge-blue">${escapeHtml(poll.dayShortTab)}${poll.timeLabel ? ` • ${escapeHtml(poll.timeLabel)}` : ''}</span>
-                  ${leadingText ? `<span class="badge badge-spruce">${escapeHtml(leadingText)}</span>` : ''}
+                  ${slotSummary.badgeText ? `<span class="badge badge-spruce">${escapeHtml(slotSummary.badgeText)}</span>` : ''}
                 </div>
                 <h4 class="card-title">${escapeHtml(poll.question)}</h4>
               </div>
-              <span class="badge">${totalVotes} vote${totalVotes === 1 ? '' : 's'}</span>
+              <span class="badge">${slotSummary.totalLikes} like${slotSummary.totalLikes === 1 ? '' : 's'}</span>
             </div>
             <div class="mt-12">
-              ${renderPollOptionsHtml(poll.id, poll.options || [], pollVotes, myVote)}
+              ${renderLikeOptionsHtml(poll.id, poll.options || [], votes, activeVoterNorm)}
             </div>
           </article>
         `;
@@ -1379,7 +1433,7 @@ function renderVotePanel() {
 
   panel.querySelector('#vote-refresh-btn').addEventListener('click', async () => {
     await appState.syncStore.syncNow();
-    showToast('Polls & meals synced.');
+    showToast('Likes & meals synced.');
   });
 
   panel.querySelector('#vote-day-filter-pills').addEventListener('click', (e) => {
@@ -1389,20 +1443,10 @@ function renderVotePanel() {
     renderVotePanel();
   });
 
-  panel.querySelectorAll('[data-vote-poll]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const voterInput = panel.querySelector('#active-voter-input');
-      const voter = (voterInput.value || '').trim() || 'Family Member';
-      saveUserName(voter);
-      await appState.syncStore.dispatch({
-        action: 'vote',
-        pollId: btn.getAttribute('data-vote-poll'),
-        optionId: btn.getAttribute('data-vote-opt'),
-        optionLabel: btn.getAttribute('data-vote-label'),
-        voter
-      });
-      showToast(`Vote saved for ${voter}!`);
-    });
+  panel.querySelectorAll('[data-like-poll]').forEach((btn) => {
+    btn.addEventListener('click', () =>
+      handleOptionLikeClick(btn, panel.querySelector('#active-voter-input'))
+    );
   });
 
   panel.querySelectorAll('.meal-claim-form').forEach((form) => {
@@ -1493,7 +1537,7 @@ function renderParentsPanel() {
       <div class="card-title-row">
         <div>
           <h3 class="card-title">🔄 Live Family Sync (Google Sheet + Apps Script)</h3>
-          <p class="muted" style="margin:2px 0 0">Connect once in ~2 minutes so Check-Ins, Polls, Meals &amp; Notes sync live across everyone's phones.</p>
+          <p class="muted" style="margin:2px 0 0">Connect once in ~2 minutes so Check-Ins, Likes, Meals &amp; Notes sync live across everyone's phones.</p>
         </div>
         <span class="badge ${sync.status.mode === 'live' ? 'badge-spruce' : 'badge-gold'}" id="parents-sync-badge">
           ${sync.status.mode === 'live' ? 'Live Connected' : 'Not Connected (Local Mode)'}

@@ -1091,6 +1091,11 @@ textarea:focus {
   background: var(--spruce-soft);
 }
 
+.poll-option.liked {
+  border-color: var(--cranberry);
+  background: var(--cranberry-soft);
+}
+
 .poll-bar-fill {
   position: absolute;
   left: 0;
@@ -1099,6 +1104,10 @@ textarea:focus {
   background: rgba(27, 59, 47, 0.12);
   pointer-events: none;
   transition: width 0.25s ease;
+}
+
+.poll-option.liked .poll-bar-fill {
+  background: rgba(158, 42, 43, 0.12);
 }
 
 .poll-option-inner {
@@ -1111,6 +1120,26 @@ textarea:focus {
   font-size: 13.5px;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+.like-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--walnut);
+  flex: 0 0 auto;
+}
+
+.like-pill.is-liked {
+  background: var(--cranberry);
+  color: #fff;
+  border-color: var(--cranberry);
 }
 
 .poll-option-detail {
